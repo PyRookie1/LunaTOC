@@ -1,6 +1,6 @@
 # LunaTOC
 
-LunaTOC 是一款面向 ChatGPT 网页端的开源浏览器扩展，支持 Chrome 和 Edge，提供长对话目录、回答标题导航、Tips 提示词管理、页面显示优化、个性化设置及跨设备数据同步等功能。
+LunaTOC 是一款面向 ChatGPT 网页端的开源浏览器扩展，支持 Chrome 和 Edge，提供长对话目录、回答标题导航、Tips 提示词管理、页面显示优化、个性化设置及跨设备数据同步等功能。Gemini 页面目前支持根据已显示的用户提问生成目录，并点击目录跳转到对应提问。
 
 ## 功能
 
@@ -32,11 +32,12 @@ LunaTOC 是一款面向 ChatGPT 网页端的开源浏览器扩展，支持 Chrom
 
 3.启用开发者模式，点击「加载已解压的扩展程序」，选择解压后的扩展文件夹；
 
-4.打开或刷新 ChatGPT 网页，开始使用 LunaTOC。
+4.打开或刷新 ChatGPT 或 Gemini 网页，开始使用 LunaTOC。
 
 ## 支持范围与限制
 
-- 采用 Chrome Manifest V3 扩展规范，支持 Chrome 和 Edge，目标站点为 chatgpt.com 和 chat.openai.com。
+- 采用 Chrome Manifest V3 扩展规范，支持 Chrome 和 Edge。ChatGPT 功能适用于 chatgpt.com 和 chat.openai.com；Gemini 提问目录适用于 gemini.google.com/app 页面。
+- Gemini 目录只读取当前页面已渲染的提问。Gemini 的回答标题导航、目录搜索、Tips、别名及云同步尚未接入。
 - 对话目录、回答标题导航及页面显示优化依赖 ChatGPT 的页面结构与会话接口；ChatGPT 网页更新后，扩展可能需要进行适配。
 - 回答标题仅从当前已加载的回答中提取；未加载的历史消息需要完成加载后才能进行标题导航。
 - 扩展默认使用本地存储。云同步需要用户主动开启、完成邮箱验证并绑定对应的 ChatGPT 账号，跨设备同步需使用相同的 LunaTOC 云账号和 ChatGPT 账号。详见 [LunaTOC 云同步](docs/FIREBASE_SYNC.md)。

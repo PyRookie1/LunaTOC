@@ -1,0 +1,77 @@
+#luna-toc-gemini {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 2147483000;
+  width: 264px;
+  max-height: min(70vh, 680px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #cddcf0;
+  border-radius: 12px;
+  background: rgba(238, 245, 255, 0.96);
+  box-shadow: -4px 8px 24px rgba(35, 69, 111, 0.13);
+  color: #23456f;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+#luna-toc-gemini[hidden] { display: none; }
+#luna-toc-gemini.luna-gemini-collapsed { width: 44px; }
+#luna-toc-gemini.luna-gemini-collapsed .luna-gemini-list,
+#luna-toc-gemini.luna-gemini-collapsed .luna-gemini-header strong { display: none; }
+
+#luna-toc-gemini .luna-gemini-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 0 8px 0 14px;
+  background: #e4eefc;
+}
+
+#luna-toc-gemini .luna-gemini-toggle {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: 22px/1 system-ui, sans-serif;
+  width: 30px;
+  height: 30px;
+}
+
+#luna-toc-gemini .luna-gemini-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+#luna-toc-gemini .luna-gemini-list li { margin: 0; padding: 0; }
+#luna-toc-gemini .luna-gemini-list button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+#luna-toc-gemini .luna-gemini-list button:hover,
+#luna-toc-gemini .luna-gemini-toggle:hover { background: #dce9ff; }
+#luna-toc-gemini button:focus-visible { outline: 2px solid #526ef5; outline-offset: -2px; }
+#luna-toc-gemini .luna-gemini-number { flex: none; color: #526ef5; }
+#luna-toc-gemini .luna-gemini-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+user-query.luna-gemini-highlight,
+user-query .luna-gemini-highlight { outline: 2px solid #526ef5; outline-offset: 3px; border-radius: 8px; }
+
+@media (max-width: 600px) {
+  #luna-toc-gemini { top: 64px; right: 8px; width: min(264px, 66vw); max-height: 50vh; }
+}
