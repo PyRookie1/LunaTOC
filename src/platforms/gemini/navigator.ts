@@ -17,46 +17,71 @@ export function readGeminiPrompts(root: ParentNode = document): Prompt[] {
 }
 
 export function startGeminiNavigator(doc: Document = document, win: Window = window): () => void {
-  if (!doc.body || doc.getElementById('luna-toc-gemini')) return () => {};
+  if (!doc.body || doc.getElementById('luna-toc-sidebar')) return () => {};
   const sidebar = doc.createElement('aside');
-  sidebar.id = 'luna-toc-gemini';
+  sidebar.id = 'luna-toc-sidebar';
+  sidebar.className = 'luna-toc-navigator-hidden luna-toc-navigator-ready';
+  sidebar.style.setProperty('--navigator-width', '300px');
+  sidebar.style.setProperty('--navigator-min-width', '240px');
+  sidebar.style.setProperty('--navigator-max-width', '520px');
   sidebar.setAttribute('aria-label', 'LunaTOC Gemini 目录');
   const dock = doc.createElement('div');
-  dock.className = 'luna-gemini-dock';
+  dock.id = 'luna-toc-floating-dock';
   const reveal = doc.createElement('button');
   reveal.type = 'button';
+  reveal.id = 'luna-toc-toggle-btn';
+  reveal.className = 'luna-toc-sidebar-hidden';
   reveal.setAttribute('aria-label', '展开目录');
   dock.append(reveal);
   const topbar = doc.createElement('div');
-  topbar.className = 'luna-gemini-topbar';
+  topbar.className = 'navigator-topbar';
   const header = doc.createElement('div');
-  header.className = 'luna-gemini-header';
+  header.className = 'navigator-header';
   const pin = doc.createElement('button');
   pin.type = 'button';
-  pin.className = 'luna-gemini-icon luna-gemini-pin';
+  pin.id = 'luna-toc-sidebar-pin-btn';
+  pin.className = 'navigator-icon-btn navigator-header-icon-btn luna-toc-sidebar-pin-btn';
   pin.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 17v5M7 3h10l-1 8 4 4v2H4v-2l4-4-1-8Z"/></svg>';
   const title = doc.createElement('button');
   title.type = 'button';
-  title.className = 'luna-gemini-title';
+  title.id = 'navigator-title';
   title.setAttribute('aria-label', '重置目录视图');
   const searchToggle = doc.createElement('button');
   searchToggle.type = 'button';
-  searchToggle.className = 'luna-gemini-icon luna-gemini-search-toggle';
+  searchToggle.id = 'search-toggle-btn';
+  searchToggle.className = 'navigator-icon-btn navigator-header-icon-btn';
   searchToggle.setAttribute('aria-label', '显示或隐藏搜索框');
   searchToggle.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-5.35-5.35"/></svg>';
   header.append(pin, title, searchToggle);
   const search = doc.createElement('input');
   search.type = 'search';
-  search.className = 'luna-gemini-search';
+  search.id = 'navigator-search';
   search.placeholder = '搜索提示词...';
-  search.hidden = true;
   topbar.append(header, search);
   const list = doc.createElement('div');
-  list.className = 'luna-gemini-list';
+  list.id = 'navigator-list';
   const hint = doc.createElement('div');
-  hint.className = 'luna-gemini-hint';
+  hint.className = 'navigator-hint';
+  hint.style.cssText = 'padding:12px;text-align:center;color:var(--ct-text-muted)';
   sidebar.append(topbar, list, hint);
   doc.body.append(sidebar, dock);
+  const resizer = doc.createElement('div');
+  resizer.id = 'navigator-resizer';
+  sidebar.prepend(resizer);
+  resizer.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebar.getBoundingClientRect().width;
+    const move = (next: MouseEvent): void => {
+      sidebar.style.setProperty('--navigator-width', `${Math.min(520, Math.max(240, startWidth + startX - next.clientX))}px`);
+    };
+    const stop = (): void => {
+      doc.removeEventListener('mousemove', move);
+      doc.removeEventListener('mouseup', stop);
+    };
+    doc.addEventListener('mousemove', move);
+    doc.addEventListener('mouseup', stop);
+  });
 
   let path = '';
   let prompts: Prompt[] = [];
@@ -70,12 +95,14 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
 
   function setHidden(next: boolean): void {
     hidden = next;
-    sidebar.classList.toggle('luna-gemini-hidden', next);
+    sidebar.classList.toggle('luna-toc-navigator-hidden', next);
     sidebar.setAttribute('aria-hidden', String(next));
     sidebar.inert = next;
-    dock.classList.toggle('luna-gemini-dock-hidden', !next);
+    dock.classList.toggle('luna-toc-floating-dock-hidden', !next);
     dock.inert = !next;
     reveal.setAttribute('aria-expanded', String(!next));
+    reveal.classList.toggle('luna-toc-sidebar-hidden', next);
+    reveal.classList.toggle('luna-toc-sidebar-visible', !next);
     if (!next) updateActive();
   }
   function clearHide(): void {
@@ -92,7 +119,7 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
   }
   function setPinned(next: boolean): void {
     pinned = next;
-    pin.classList.toggle('luna-gemini-pin-active', next);
+    pin.classList.toggle('luna-toc-sidebar-pin-active', next);
     pin.setAttribute('aria-pressed', String(next));
     pin.setAttribute('aria-label', next ? '启用侧边栏自动隐藏' : '固定侧边栏');
     clearHide();
@@ -108,9 +135,9 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
     });
     const next = list.querySelector<HTMLElement>(`[data-prompt-index="${index}"]`);
     if (next === active) return;
-    active?.classList.remove('luna-gemini-item-active');
+    active?.classList.remove('navigator-item-active');
     active = next;
-    active?.classList.add('luna-gemini-item-active');
+    active?.classList.add('navigator-item-active');
   }
   function scheduleActive(): void {
     if (activeFrame !== undefined) return;
@@ -121,35 +148,42 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
     list.replaceChildren();
     prompts.forEach((prompt, index) => {
       if (query && !normalize(prompt.text).toLowerCase().includes(query)) return;
-      const item = doc.createElement('button');
-      item.type = 'button';
-      item.className = 'luna-gemini-item';
+      const item = doc.createElement('div');
+      item.className = 'navigator-item';
+      item.tabIndex = 0;
+      item.setAttribute('role', 'button');
       item.dataset.promptIndex = String(index);
       item.title = prompt.text;
       item.setAttribute('aria-label', `跳转到第 ${index + 1} 条提问：${normalize(prompt.text)}`);
       const main = doc.createElement('span');
-      main.className = 'luna-gemini-item-main';
+      main.className = 'navigator-item-main';
       const number = doc.createElement('span');
-      number.className = 'luna-gemini-item-index';
+      number.className = 'navigator-item-index';
       number.textContent = `${index + 1}.`;
       const label = doc.createElement('span');
-      label.className = 'luna-gemini-item-text';
+      label.className = 'navigator-item-text';
       label.textContent = normalize(prompt.text);
       main.append(number, label);
       item.append(main);
-      item.addEventListener('click', () => {
+      const jump = (): void => {
         if (!prompt.element.isConnected) return;
         prompt.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        active?.classList.remove('luna-gemini-item-active');
+        active?.classList.remove('navigator-item-active');
         active = item;
-        item.classList.add('luna-gemini-item-active');
+        item.classList.add('navigator-item-active');
+      };
+      item.addEventListener('click', jump);
+      item.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        jump();
       });
       list.append(item);
     });
     hint.hidden = list.childElementCount > 0;
     hint.textContent = query ? '没有匹配的提示词。' : '等待提示词...';
     searchToggle.disabled = prompts.length === 0;
-    if (searchToggle.disabled) { search.value = ''; search.hidden = true; }
+    if (searchToggle.disabled) { search.value = ''; search.style.display = 'none'; }
     active = null;
     updateActive();
   }
@@ -161,8 +195,8 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
       path = nextPath;
       prompts = [];
       search.value = '';
-      search.hidden = true;
-      title.textContent = doc.title.replace(/\s*[-–]\s*Gemini$/i, '').trim() || 'Gemini';
+      search.style.display = 'none';
+      title.textContent = doc.title.replace(/\s*[-–]\s*(Google )?Gemini$/i, '').trim() || 'Gemini';
       title.title = title.textContent;
     }
     const chat = nextPath === '/app' || nextPath.startsWith('/app/');
@@ -188,8 +222,9 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
   sidebar.addEventListener('focusout', scheduleHide);
   pin.addEventListener('click', () => setPinned(!pinned));
   searchToggle.addEventListener('click', () => {
-    search.hidden = !search.hidden;
-    if (search.hidden) { search.value = ''; render(); } else search.focus();
+    const opening = search.style.display !== 'block';
+    search.style.display = opening ? 'block' : 'none';
+    if (opening) search.focus(); else { search.value = ''; render(); }
   });
   search.addEventListener('input', render);
   title.addEventListener('click', () => {
@@ -216,7 +251,7 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
   win.addEventListener('popstate', scheduleRefresh);
   const routeTimer = win.setInterval(() => { if (win.location.pathname !== path) scheduleRefresh(); }, 500);
   try { pinned = JSON.parse(win.sessionStorage.getItem(PIN_KEY) ?? 'false') === true; } catch { pinned = false; }
-  pin.classList.toggle('luna-gemini-pin-active', pinned);
+  pin.classList.toggle('luna-toc-sidebar-pin-active', pinned);
   pin.setAttribute('aria-pressed', String(pinned));
   pin.setAttribute('aria-label', pinned ? '启用侧边栏自动隐藏' : '固定侧边栏');
   setHidden(!pinned);
