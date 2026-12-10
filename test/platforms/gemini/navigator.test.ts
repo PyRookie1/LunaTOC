@@ -27,35 +27,35 @@ describe('Gemini directory follows LunaTOC interaction', () => {
     addPrompt('  ');
     first.scrollIntoView = vi.fn();
     dispose = startGeminiNavigator();
-    const sidebar = document.getElementById('luna-toc-gemini')!;
-    const dock = document.querySelector<HTMLElement>('.luna-gemini-dock')!;
+    const sidebar = document.getElementById('luna-toc-sidebar')!;
+    const dock = document.getElementById('luna-toc-floating-dock')!;
     expect(readGeminiPrompts()).toHaveLength(2);
-    expect(sidebar.classList.contains('luna-gemini-hidden')).toBe(true);
+    expect(sidebar.classList.contains('luna-toc-navigator-hidden')).toBe(true);
     dock.querySelector('button')!.dispatchEvent(new Event('pointerenter'));
-    expect(sidebar.classList.contains('luna-gemini-hidden')).toBe(false);
-    const rows = document.querySelectorAll<HTMLButtonElement>('.luna-gemini-item');
+    expect(sidebar.classList.contains('luna-toc-navigator-hidden')).toBe(false);
+    const rows = document.querySelectorAll<HTMLElement>('.navigator-item');
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toBe('1.First question more detail');
     rows[0].click();
     expect(first.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
-    expect(rows[0].classList.contains('luna-gemini-item-active')).toBe(true);
-    document.querySelector<HTMLButtonElement>('.luna-gemini-pin')!.click();
+    expect(rows[0].classList.contains('navigator-item-active')).toBe(true);
+    document.querySelector<HTMLButtonElement>('#luna-toc-sidebar-pin-btn')!.click();
     expect(window.sessionStorage.getItem('lunatoc:sidebarPinned:v1')).toBe('true');
   });
 
   it('filters prompts and resets the directory from the title', () => {
     addPrompt('Alpha'); addPrompt('Beta');
     dispose = startGeminiNavigator();
-    const toggle = document.querySelector<HTMLButtonElement>('.luna-gemini-search-toggle')!;
+    const toggle = document.querySelector<HTMLButtonElement>('#search-toggle-btn')!;
     toggle.click();
-    const search = document.querySelector<HTMLInputElement>('.luna-gemini-search')!;
+    const search = document.querySelector<HTMLInputElement>('#navigator-search')!;
     search.value = 'beta';
     search.dispatchEvent(new Event('input'));
-    expect(document.querySelectorAll('.luna-gemini-item')).toHaveLength(1);
-    expect(document.querySelector('.luna-gemini-item')?.textContent).toContain('Beta');
-    document.querySelector<HTMLButtonElement>('.luna-gemini-title')!.click();
+    expect(document.querySelectorAll('.navigator-item')).toHaveLength(1);
+    expect(document.querySelector('.navigator-item')?.textContent).toContain('Beta');
+    document.querySelector<HTMLButtonElement>('#navigator-title')!.click();
     expect(search.value).toBe('');
-    expect(document.querySelectorAll('.luna-gemini-item')).toHaveLength(2);
+    expect(document.querySelectorAll('.navigator-item')).toHaveLength(2);
   });
 
   it('updates changed turns and hides away from chat routes', async () => {
@@ -63,14 +63,14 @@ describe('Gemini directory follows LunaTOC interaction', () => {
     dispose = startGeminiNavigator();
     const second = addPrompt('New');
     await vi.advanceTimersByTimeAsync(150);
-    expect(document.querySelectorAll('.luna-gemini-item')).toHaveLength(2);
+    expect(document.querySelectorAll('.navigator-item')).toHaveLength(2);
     second.querySelector('.query-text')!.textContent = 'Edited';
     await vi.advanceTimersByTimeAsync(150);
-    expect(document.querySelectorAll('.luna-gemini-item')[1].textContent).toContain('Edited');
+    expect(document.querySelectorAll('.navigator-item')[1].textContent).toContain('Edited');
     window.history.pushState(null, '', '/settings');
     await vi.advanceTimersByTimeAsync(650);
-    expect(document.getElementById('luna-toc-gemini')?.hidden).toBe(true);
-    expect(document.querySelector<HTMLElement>('.luna-gemini-dock')?.hidden).toBe(true);
+    expect(document.getElementById('luna-toc-sidebar')?.hidden).toBe(true);
+    expect(document.getElementById('luna-toc-floating-dock')?.hidden).toBe(true);
   });
 });
 
