@@ -46,7 +46,7 @@ describe('Gemini directory follows LunaTOC interaction', () => {
     expect(rows[0].textContent).toBe('1.First question more detail');
     rows[0].click();
     expect(first.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
-    expect(rows[0].classList.contains('navigator-item-active')).toBe(true);
+    expect(document.querySelectorAll('.navigator-item')[0].classList.contains('navigator-item-active')).toBe(true);
     document.querySelector<HTMLButtonElement>('#luna-toc-sidebar-pin-btn')!.click();
     expect(window.sessionStorage.getItem('lunatoc:sidebarPinned:v1')).toBe('true');
   });
