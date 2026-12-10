@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "LunaTOC",
   "short_name": "LunaTOC",
-  "version": "1.1.2",
-  "description": "LunaTOC：为 ChatGPT 长对话提供目录和回答标题导航，并支持 Gemini 提问目录。",
+  "version": "2.0.0",
+  "description": "LunaTOC：为 ChatGPT 和 Gemini 长对话提供提问目录与回答标题导航。",
   "icons": {
     "16": "src/icons/icon16.png",
     "32": "src/icons/icon32.png",
