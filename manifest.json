@@ -69,6 +69,7 @@
         "src/gemini.ts"
       ],
       "css": [
+        "src/styles/content.css",
         "src/styles/gemini.css"
       ],
       "run_at": "document_idle",
