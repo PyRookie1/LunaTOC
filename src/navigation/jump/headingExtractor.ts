@@ -227,7 +227,7 @@ function isAccessibilityHeading(heading: HTMLElement): boolean {
 /**
  * Extracts up to three existing levels, skipping absent heading ranks.
  */
-function extractHeadingOutline(answerContainer: HTMLElement): OutlineEntry[] {
+export function extractHeadingOutline(answerContainer: HTMLElement): OutlineEntry[] {
   const headings = Array.from(
     answerContainer.querySelectorAll<HTMLElement>(HEADING_SELECTOR)
   ).filter(

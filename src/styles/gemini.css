@@ -1,0 +1,11 @@
+/* Normalize host typography and route visibility; layout comes from content.css. */
+#luna-toc-sidebar {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+#luna-toc-sidebar[hidden],
+#luna-toc-floating-dock[hidden],
+#luna-toc-sidebar .navigator-hint[hidden] {
+  display: none;
+}
+

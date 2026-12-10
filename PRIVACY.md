@@ -5,6 +5,7 @@
 ## 本地处理
 
 - 扩展读取 ChatGPT 页面已显示的消息、相关会话数据，并通过同源 `/api/auth/session` 识别已登录的 ChatGPT 账号。
+- 在 Gemini 对话页，扩展从当前已显示的用户提问和回答标题生成目录及定位目标；这些内容不会由此功能保存或上传。
 - Tips、目录别名、使用统计、主题和布局等偏好默认保存在本地；手动导出的 JSON 备份可能包含私人内容和账号标识。
 - 默认不向 LunaTOC 维护者上传这些数据；不包含行为遥测或广告追踪。
 
@@ -24,7 +25,7 @@ Firebase 服务使用 identitytoolkit.googleapis.com、securetoken.googleapis.co
 
 ## 网络与权限
 
-`manifest.json` 使用 `storage`、`webRequest`、`alarms`（后者用于已开启云同步的重试和定期检查），默认主机权限仅限 `chatgpt.com` 和 `chat.openai.com`。Firebase API 主机权限为可选权限，仅当用户主动开启云同步时请求。扩展不会向其他聊天站点注入脚本，不会阻断或修改监听到的 ChatGPT 删除请求。
+`manifest.json` 使用 `storage`、`webRequest`、`alarms`（后者用于已开启云同步的重试和定期检查），默认主机权限仅限 `chatgpt.com` 和 `chat.openai.com`。内容脚本还会在 `gemini.google.com` 注入，仅在 `/app` 对话页显示 Gemini 目录及回答标题。Firebase API 主机权限为可选权限，仅当用户主动开启云同步时请求。扩展不会阻断或修改监听到的 ChatGPT 删除请求。
 
 ## 数据控制
 
