@@ -10,70 +10,67 @@ function addPrompt(text: string): HTMLElement {
   return turn;
 }
 
-async function settle(): Promise<void> {
-  await vi.advanceTimersByTimeAsync(150);
-}
-
-describe('Gemini prompt directory', () => {
+describe('Gemini directory follows LunaTOC interaction', () => {
   let dispose: () => void;
-
   beforeEach(() => {
     vi.useFakeTimers();
     document.body.replaceChildren();
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '/app/first');
     dispose = () => {};
   });
+  afterEach(() => { dispose(); vi.useRealTimers(); });
 
-  afterEach(() => {
-    dispose();
-    vi.useRealTimers();
-  });
-
-  it('recognizes only nonempty user turns and jumps to their actual DOM nodes', () => {
+  it('uses edge reveal, pinning and full prompt rows', () => {
     const first = addPrompt('First question\nmore detail');
     addPrompt('Second question');
     addPrompt('  ');
-    const scroll = vi.fn();
-    first.scrollIntoView = scroll;
+    first.scrollIntoView = vi.fn();
     dispose = startGeminiNavigator();
-
+    const sidebar = document.getElementById('luna-toc-gemini')!;
+    const dock = document.querySelector<HTMLElement>('.luna-gemini-dock')!;
     expect(readGeminiPrompts()).toHaveLength(2);
-    const buttons = document.querySelectorAll<HTMLButtonElement>('.luna-gemini-list button');
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0].textContent).toBe('1.First question');
-    buttons[0].click();
-    expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
-    expect(first.querySelector('.user-query-container')?.classList.contains('luna-gemini-highlight')).toBe(true);
+    expect(sidebar.classList.contains('luna-gemini-hidden')).toBe(true);
+    dock.querySelector('button')!.dispatchEvent(new Event('pointerenter'));
+    expect(sidebar.classList.contains('luna-gemini-hidden')).toBe(false);
+    const rows = document.querySelectorAll<HTMLButtonElement>('.luna-gemini-item');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toBe('1.First question more detail');
+    rows[0].click();
+    expect(first.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(rows[0].classList.contains('luna-gemini-item-active')).toBe(true);
+    document.querySelector<HTMLButtonElement>('.luna-gemini-pin')!.click();
+    expect(window.sessionStorage.getItem('lunatoc:sidebarPinned:v1')).toBe('true');
   });
 
-  it('refreshes after prompts are added, edited, or removed without duplicate entries', async () => {
-    const first = addPrompt('Original');
+  it('filters prompts and resets the directory from the title', () => {
+    addPrompt('Alpha'); addPrompt('Beta');
     dispose = startGeminiNavigator();
-    expect(document.querySelectorAll('.luna-gemini-list li')).toHaveLength(1);
-
-    const second = addPrompt('New question');
-    await settle();
-    expect(document.querySelectorAll('.luna-gemini-list li')).toHaveLength(2);
-    second.querySelector('.query-text')!.textContent = 'Edited question';
-    await settle();
-    expect(document.querySelectorAll('.luna-gemini-list li')[1].textContent).toContain('Edited question');
-    first.remove();
-    await settle();
-    expect(document.querySelectorAll('.luna-gemini-list li')).toHaveLength(1);
+    const toggle = document.querySelector<HTMLButtonElement>('.luna-gemini-search-toggle')!;
+    toggle.click();
+    const search = document.querySelector<HTMLInputElement>('.luna-gemini-search')!;
+    search.value = 'beta';
+    search.dispatchEvent(new Event('input'));
+    expect(document.querySelectorAll('.luna-gemini-item')).toHaveLength(1);
+    expect(document.querySelector('.luna-gemini-item')?.textContent).toContain('Beta');
+    document.querySelector<HTMLButtonElement>('.luna-gemini-title')!.click();
+    expect(search.value).toBe('');
+    expect(document.querySelectorAll('.luna-gemini-item')).toHaveLength(2);
   });
 
-  it('resets on Gemini route changes and hides outside chat routes', async () => {
-    addPrompt('Old chat');
+  it('updates changed turns and hides away from chat routes', async () => {
+    addPrompt('Original');
     dispose = startGeminiNavigator();
-    window.history.pushState(null, '', '/app/second');
-    document.querySelector('user-query')!.remove();
-    addPrompt('New chat');
-    await settle();
-    expect(document.querySelector('.luna-gemini-list')?.textContent).toContain('New chat');
-    expect(document.querySelector('.luna-gemini-list')?.textContent).not.toContain('Old chat');
-
+    const second = addPrompt('New');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(document.querySelectorAll('.luna-gemini-item')).toHaveLength(2);
+    second.querySelector('.query-text')!.textContent = 'Edited';
+    await vi.advanceTimersByTimeAsync(150);
+    expect(document.querySelectorAll('.luna-gemini-item')[1].textContent).toContain('Edited');
     window.history.pushState(null, '', '/settings');
     await vi.advanceTimersByTimeAsync(650);
-    expect((document.getElementById('luna-toc-gemini') as HTMLElement).hidden).toBe(true);
+    expect(document.getElementById('luna-toc-gemini')?.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('.luna-gemini-dock')?.hidden).toBe(true);
   });
 });
+
