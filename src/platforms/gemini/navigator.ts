@@ -1,19 +1,50 @@
 /** Gemini prompt navigation in LunaTOC's right-edge sidebar. */
+import { extractHeadingOutline, type OutlineEntry } from '@/navigation/jump/headingExtractor';
+
 const PROMPT_SELECTOR = 'user-query-content .query-text';
 const PIN_KEY = 'lunatoc:sidebarPinned:v1';
 interface Prompt { element: HTMLElement; text: string }
+
+function promptText(node: HTMLElement): string {
+  // Gemini includes its localized speaker label in some query-text nodes.
+  return (node.textContent ?? '').trim().replace(/^你说(?:\s+|[：:]\s*)/, '').trim();
+}
 
 export function readGeminiPrompts(root: ParentNode = document): Prompt[] {
   const seen = new Set<HTMLElement>();
   const prompts: Prompt[] = [];
   for (const node of root.querySelectorAll<HTMLElement>(PROMPT_SELECTOR)) {
     const element = node.closest<HTMLElement>('user-query');
-    const text = node.textContent?.trim() ?? '';
+    const text = promptText(node);
     if (!element || seen.has(element) || !text) continue;
     seen.add(element);
     prompts.push({ element, text });
   }
   return prompts;
+}
+
+/** Resolve the next visible answer without crossing into a later user turn. */
+export function findGeminiAnswer(prompt: HTMLElement, root: ParentNode = document): HTMLElement | null {
+  const turns = Array.from(root.querySelectorAll<HTMLElement>(
+    'user-query, model-response, [id^="model-response-message-content"]'
+  ));
+  const start = turns.indexOf(prompt);
+  if (start < 0) return null;
+  for (let i = start + 1; i < turns.length; i++) {
+    const node = turns[i];
+    if (node.matches('user-query')) break;
+    if (node.closest('[hidden], [aria-hidden="true"]')) continue;
+    if (node.matches('model-response')) {
+      return node.querySelector<HTMLElement>('[id^="model-response-message-content"]') ?? node;
+    }
+    return node;
+  }
+  return null;
+}
+
+export function readGeminiHeadings(prompt: HTMLElement, root: ParentNode = document): OutlineEntry[] {
+  const answer = findGeminiAnswer(prompt, root);
+  return answer ? extractHeadingOutline(answer) : [];
 }
 
 export function startGeminiNavigator(doc: Document = document, win: Window = window): () => void {
@@ -86,6 +117,10 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
   let path = '';
   let prompts: Prompt[] = [];
   let active: HTMLElement | null = null;
+  let expandedPrompt: HTMLElement | null = null;
+  let outlineSignature = '';
+  let headingHighlight: HTMLElement | null = null;
+  let headingHighlightTimer: number | undefined;
   let pinned = false;
   let hidden = true;
   let refreshTimer: number | undefined;
@@ -165,16 +200,56 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
       label.textContent = normalize(prompt.text);
       main.append(number, label);
       item.append(main);
+      const outline = prompt.element === expandedPrompt
+        ? readGeminiHeadings(prompt.element, doc) : [];
+      const outlineList = doc.createElement('div');
+      outlineList.className = 'navigator-outline-list';
+      outlineList.hidden = outline.length === 0;
+      item.classList.toggle('navigator-item-has-outline', outline.length > 0);
+      item.classList.toggle('navigator-item-outline-expanded', outline.length > 0);
+      item.setAttribute('aria-expanded', String(outline.length > 0));
+      for (const entry of outline) {
+        const heading = doc.createElement('div');
+        heading.className = 'navigator-outline-item';
+        heading.dataset.level = String(entry.level);
+        heading.textContent = entry.text;
+        heading.tabIndex = 0;
+        heading.setAttribute('role', 'button');
+        const jumpToHeading = (event: Event): void => {
+          event.stopPropagation();
+          if (!entry.element.isConnected) return;
+          entry.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          headingHighlight?.classList.remove('chat-toc-outline-heading-highlight');
+          if (headingHighlightTimer !== undefined) win.clearTimeout(headingHighlightTimer);
+          headingHighlight = entry.element;
+          headingHighlight.classList.add('chat-toc-outline-heading-highlight');
+          headingHighlightTimer = win.setTimeout(() => {
+            headingHighlight?.classList.remove('chat-toc-outline-heading-highlight');
+            headingHighlight = null;
+          }, 1500);
+        };
+        heading.addEventListener('click', jumpToHeading);
+        heading.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          jumpToHeading(event);
+        });
+        outlineList.append(heading);
+      }
+      item.append(outlineList);
       const jump = (): void => {
         if (!prompt.element.isConnected) return;
         prompt.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        expandedPrompt = expandedPrompt === prompt.element ? null : prompt.element;
+        outlineSignature = '';
+        render();
         active?.classList.remove('navigator-item-active');
-        active = item;
-        item.classList.add('navigator-item-active');
+        active = list.querySelector<HTMLElement>(`[data-prompt-index="${index}"]`);
+        active?.classList.add('navigator-item-active');
       };
       item.addEventListener('click', jump);
       item.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target !== item || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
         jump();
       });
@@ -194,6 +269,8 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
     if (routeChanged) {
       path = nextPath;
       prompts = [];
+      expandedPrompt = null;
+      outlineSignature = '';
       search.value = '';
       search.style.display = 'none';
       title.textContent = doc.title.replace(/\s*[-–]\s*(Google )?Gemini$/i, '').trim() || 'Gemini';
@@ -204,9 +281,16 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
     dock.hidden = !chat;
     if (!chat) return;
     const next = readGeminiPrompts(doc);
+    const nextOutlineSignature = expandedPrompt
+      ? readGeminiHeadings(expandedPrompt, doc)
+        .map(({ headingLevel, text, occurrence }) => `${headingLevel}:${occurrence}:${text}`).join('\u0000')
+      : '';
     if (!routeChanged && next.length === prompts.length &&
-      next.every((prompt, i) => prompt.element === prompts[i].element && prompt.text === prompts[i].text)) return;
+      next.every((prompt, i) => prompt.element === prompts[i].element && prompt.text === prompts[i].text) &&
+      nextOutlineSignature === outlineSignature) return;
     prompts = next;
+    if (expandedPrompt && !prompts.some((prompt) => prompt.element === expandedPrompt)) expandedPrompt = null;
+    outlineSignature = nextOutlineSignature;
     render();
   }
   function scheduleRefresh(): void {
@@ -229,6 +313,8 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
   search.addEventListener('input', render);
   title.addEventListener('click', () => {
     search.value = '';
+    expandedPrompt = null;
+    outlineSignature = '';
     render();
     list.scrollTop = 0;
   });
@@ -239,10 +325,11 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
     if (win.location.pathname !== path) { scheduleRefresh(); return; }
     for (const mutation of mutations) {
       if (sidebar.contains(mutation.target) || dock.contains(mutation.target)) continue;
-      if ((mutation.type === 'characterData' && !!mutation.target.parentElement?.closest('user-query-content')) ||
+      if ((mutation.type === 'characterData' && !!mutation.target.parentElement?.closest('user-query-content, model-response h1, model-response h2, model-response h3, model-response h4, model-response h5, model-response h6, [id^="model-response-message-content"] h1, [id^="model-response-message-content"] h2, [id^="model-response-message-content"] h3, [id^="model-response-message-content"] h4, [id^="model-response-message-content"] h5, [id^="model-response-message-content"] h6')) ||
           (mutation.target instanceof Element && !!mutation.target.closest('user-query')) ||
           [...mutation.addedNodes, ...mutation.removedNodes].some((node) => node instanceof Element &&
-            (node.matches('user-query, user-query-content') || !!node.querySelector('user-query, user-query-content')))) {
+            (node.matches('user-query, user-query-content, model-response, h1, h2, h3, h4, h5, h6, [id^="model-response-message-content"]') ||
+              !!node.querySelector('user-query, user-query-content, model-response, h1, h2, h3, h4, h5, h6, [id^="model-response-message-content"]')))) {
         scheduleRefresh(); return;
       }
     }
@@ -264,6 +351,8 @@ export function startGeminiNavigator(doc: Document = document, win: Window = win
     win.clearInterval(routeTimer);
     if (refreshTimer !== undefined) win.clearTimeout(refreshTimer);
     if (activeFrame !== undefined) win.cancelAnimationFrame(activeFrame);
+    if (headingHighlightTimer !== undefined) win.clearTimeout(headingHighlightTimer);
+    headingHighlight?.classList.remove('chat-toc-outline-heading-highlight');
     clearHide();
     sidebar.remove(); dock.remove();
   };
