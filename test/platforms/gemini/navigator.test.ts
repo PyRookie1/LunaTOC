@@ -75,6 +75,18 @@ describe('Gemini directory follows LunaTOC interaction', () => {
     expect(document.querySelectorAll('.navigator-outline-item')).toHaveLength(0);
   });
 
+  it('shows headings that arrive after the answer starts streaming', async () => {
+    const prompt = addPrompt('Question');
+    const response = addAnswer('<p>Starting answer</p>');
+    prompt.scrollIntoView = vi.fn();
+    dispose = startGeminiNavigator();
+    document.querySelector<HTMLElement>('.navigator-item')!.click();
+    expect(document.querySelectorAll('.navigator-outline-item')).toHaveLength(0);
+    response.querySelector('[id^="model-response-message-content"]')!.innerHTML += '<h2>New section</h2>';
+    await vi.advanceTimersByTimeAsync(150);
+    expect(document.querySelector('.navigator-outline-item')?.textContent).toBe('New section');
+  });
+
   it('filters prompts and resets the directory from the title', () => {
     addPrompt('Alpha'); addPrompt('Beta');
     dispose = startGeminiNavigator();
