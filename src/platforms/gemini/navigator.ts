@@ -1,164 +1,236 @@
-/** A focused Gemini TOC based on the user-query DOM used by Gemini Chat Navigator. */
+/** Gemini prompt navigation in LunaTOC's right-edge sidebar. */
 const PROMPT_SELECTOR = 'user-query-content .query-text';
-const ROOT_ID = 'luna-toc-gemini';
-const REFRESH_DELAY_MS = 120;
+const PIN_KEY = 'lunatoc:sidebarPinned:v1';
+interface Prompt { element: HTMLElement; text: string }
 
-interface Prompt {
-  element: HTMLElement;
-  text: string;
-}
-
-function isGeminiChat(pathname: string): boolean {
-  return pathname === '/app' || pathname.startsWith('/app/');
-}
-
-/** Read only user prompts, retaining the actual turn element as the jump target. */
 export function readGeminiPrompts(root: ParentNode = document): Prompt[] {
   const seen = new Set<HTMLElement>();
   const prompts: Prompt[] = [];
   for (const node of root.querySelectorAll<HTMLElement>(PROMPT_SELECTOR)) {
-    const turn = node.closest<HTMLElement>('user-query');
-    if (!turn || seen.has(turn)) continue;
+    const element = node.closest<HTMLElement>('user-query');
     const text = node.textContent?.trim() ?? '';
-    if (!text) continue;
-    seen.add(turn);
-    prompts.push({ element: turn, text });
+    if (!element || seen.has(element) || !text) continue;
+    seen.add(element);
+    prompts.push({ element, text });
   }
   return prompts;
 }
 
-function titleFor(text: string): string {
-  const firstLine = text.split(/\r?\n/, 1)[0].trim();
-  return firstLine.length > 50 ? `${firstLine.slice(0, 50)}…` : firstLine;
-}
-
-/** Starts the Gemini-only sidebar and returns a disposer for tests or teardown. */
 export function startGeminiNavigator(doc: Document = document, win: Window = window): () => void {
-  if (!doc.body || doc.getElementById(ROOT_ID)) return () => {};
-
+  if (!doc.body || doc.getElementById('luna-toc-gemini')) return () => {};
   const sidebar = doc.createElement('aside');
-  sidebar.id = ROOT_ID;
+  sidebar.id = 'luna-toc-gemini';
   sidebar.setAttribute('aria-label', 'LunaTOC Gemini 目录');
+  const dock = doc.createElement('div');
+  dock.className = 'luna-gemini-dock';
+  const reveal = doc.createElement('button');
+  reveal.type = 'button';
+  reveal.setAttribute('aria-label', '展开目录');
+  dock.append(reveal);
+  const topbar = doc.createElement('div');
+  topbar.className = 'luna-gemini-topbar';
   const header = doc.createElement('div');
   header.className = 'luna-gemini-header';
-  const title = doc.createElement('strong');
-  title.textContent = 'LunaTOC';
-  const toggle = doc.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'luna-gemini-toggle';
-  toggle.setAttribute('aria-label', '收起目录');
-  toggle.setAttribute('aria-expanded', 'true');
-  toggle.textContent = '›';
-  header.append(title, toggle);
-  const list = doc.createElement('ol');
+  const pin = doc.createElement('button');
+  pin.type = 'button';
+  pin.className = 'luna-gemini-icon luna-gemini-pin';
+  pin.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 17v5M7 3h10l-1 8 4 4v2H4v-2l4-4-1-8Z"/></svg>';
+  const title = doc.createElement('button');
+  title.type = 'button';
+  title.className = 'luna-gemini-title';
+  title.setAttribute('aria-label', '重置目录视图');
+  const searchToggle = doc.createElement('button');
+  searchToggle.type = 'button';
+  searchToggle.className = 'luna-gemini-icon luna-gemini-search-toggle';
+  searchToggle.setAttribute('aria-label', '显示或隐藏搜索框');
+  searchToggle.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-5.35-5.35"/></svg>';
+  header.append(pin, title, searchToggle);
+  const search = doc.createElement('input');
+  search.type = 'search';
+  search.className = 'luna-gemini-search';
+  search.placeholder = '搜索提示词...';
+  search.hidden = true;
+  topbar.append(header, search);
+  const list = doc.createElement('div');
   list.className = 'luna-gemini-list';
-  header.addEventListener('click', (event) => {
-    if (event.target !== toggle) return;
-    const collapsed = sidebar.classList.toggle('luna-gemini-collapsed');
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.setAttribute('aria-label', collapsed ? '展开目录' : '收起目录');
-    toggle.textContent = collapsed ? '‹' : '›';
-  });
-  sidebar.append(header, list);
-  doc.body.append(sidebar);
+  const hint = doc.createElement('div');
+  hint.className = 'luna-gemini-hint';
+  sidebar.append(topbar, list, hint);
+  doc.body.append(sidebar, dock);
 
-  let currentPath = '';
-  let previous: Prompt[] = [];
-  let timer: number | undefined;
-  let highlightTimer: number | undefined;
-  let highlighted: HTMLElement | null = null;
+  let path = '';
+  let prompts: Prompt[] = [];
+  let active: HTMLElement | null = null;
+  let pinned = false;
+  let hidden = true;
+  let refreshTimer: number | undefined;
+  let hideTimer: number | undefined;
+  let activeFrame: number | undefined;
+  const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-  function refresh(): void {
-    timer = undefined;
-    const path = win.location.pathname;
-    const routeChanged = path !== currentPath;
-    if (routeChanged) {
-      currentPath = path;
-      previous = [];
-    }
-    sidebar.hidden = !isGeminiChat(path);
-    if (sidebar.hidden) return;
-
-    const prompts = readGeminiPrompts(doc);
-    if (!routeChanged && prompts.length === previous.length &&
-      prompts.every((prompt, i) => prompt.element === previous[i].element && prompt.text === previous[i].text)) {
-      return;
-    }
-    previous = prompts;
+  function setHidden(next: boolean): void {
+    hidden = next;
+    sidebar.classList.toggle('luna-gemini-hidden', next);
+    sidebar.setAttribute('aria-hidden', String(next));
+    sidebar.inert = next;
+    dock.classList.toggle('luna-gemini-dock-hidden', !next);
+    dock.inert = !next;
+    reveal.setAttribute('aria-expanded', String(!next));
+    if (!next) updateActive();
+  }
+  function clearHide(): void {
+    if (hideTimer !== undefined) win.clearTimeout(hideTimer);
+    hideTimer = undefined;
+  }
+  function open(): void { if (!sidebar.hidden) { clearHide(); setHidden(false); } }
+  function scheduleHide(): void {
+    if (pinned) return;
+    clearHide();
+    hideTimer = win.setTimeout(() => {
+      if (!sidebar.matches(':hover') && !dock.matches(':hover') && !sidebar.contains(doc.activeElement)) setHidden(true);
+    }, 60);
+  }
+  function setPinned(next: boolean): void {
+    pinned = next;
+    pin.classList.toggle('luna-gemini-pin-active', next);
+    pin.setAttribute('aria-pressed', String(next));
+    pin.setAttribute('aria-label', next ? '启用侧边栏自动隐藏' : '固定侧边栏');
+    clearHide();
+    setHidden(!next && !sidebar.matches(':hover') && !dock.matches(':hover'));
+    try { win.sessionStorage.setItem(PIN_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+  }
+  function updateActive(): void {
+    if (hidden || sidebar.hidden) return;
+    const threshold = win.innerHeight * 0.35;
+    let index = 0;
+    prompts.forEach((prompt, i) => {
+      if (prompt.element.getBoundingClientRect().top <= threshold) index = i;
+    });
+    const next = list.querySelector<HTMLElement>(`[data-prompt-index="${index}"]`);
+    if (next === active) return;
+    active?.classList.remove('luna-gemini-item-active');
+    active = next;
+    active?.classList.add('luna-gemini-item-active');
+  }
+  function scheduleActive(): void {
+    if (activeFrame !== undefined) return;
+    activeFrame = win.requestAnimationFrame(() => { activeFrame = undefined; updateActive(); });
+  }
+  function render(): void {
+    const query = normalize(search.value).toLowerCase();
     list.replaceChildren();
-    for (const [index, prompt] of prompts.entries()) {
-      const item = doc.createElement('li');
-      const button = doc.createElement('button');
-      button.type = 'button';
-      button.title = prompt.text;
-      button.setAttribute('aria-label', `跳转到第 ${index + 1} 条提问：${titleFor(prompt.text)}`);
+    prompts.forEach((prompt, index) => {
+      if (query && !normalize(prompt.text).toLowerCase().includes(query)) return;
+      const item = doc.createElement('button');
+      item.type = 'button';
+      item.className = 'luna-gemini-item';
+      item.dataset.promptIndex = String(index);
+      item.title = prompt.text;
+      item.setAttribute('aria-label', `跳转到第 ${index + 1} 条提问：${normalize(prompt.text)}`);
+      const main = doc.createElement('span');
+      main.className = 'luna-gemini-item-main';
       const number = doc.createElement('span');
-      number.className = 'luna-gemini-number';
+      number.className = 'luna-gemini-item-index';
       number.textContent = `${index + 1}.`;
       const label = doc.createElement('span');
-      label.className = 'luna-gemini-text';
-      label.textContent = titleFor(prompt.text);
-      button.append(number, label);
-      button.addEventListener('click', () => {
+      label.className = 'luna-gemini-item-text';
+      label.textContent = normalize(prompt.text);
+      main.append(number, label);
+      item.append(main);
+      item.addEventListener('click', () => {
         if (!prompt.element.isConnected) return;
         prompt.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        highlighted?.classList.remove('luna-gemini-highlight');
-        if (highlightTimer !== undefined) win.clearTimeout(highlightTimer);
-        highlighted = prompt.element.querySelector<HTMLElement>('.user-query-container') ?? prompt.element;
-        highlighted.classList.add('luna-gemini-highlight');
-        highlightTimer = win.setTimeout(() => {
-          highlighted?.classList.remove('luna-gemini-highlight');
-          highlighted = null;
-        }, 1500);
+        active?.classList.remove('luna-gemini-item-active');
+        active = item;
+        item.classList.add('luna-gemini-item-active');
       });
-      item.append(button);
       list.append(item);
-    }
+    });
+    hint.hidden = list.childElementCount > 0;
+    hint.textContent = query ? '没有匹配的提示词。' : '等待提示词...';
+    searchToggle.disabled = prompts.length === 0;
+    if (searchToggle.disabled) { search.value = ''; search.hidden = true; }
+    active = null;
+    updateActive();
   }
-
+  function refresh(): void {
+    refreshTimer = undefined;
+    const nextPath = win.location.pathname;
+    const routeChanged = path !== nextPath;
+    if (routeChanged) {
+      path = nextPath;
+      prompts = [];
+      search.value = '';
+      search.hidden = true;
+      title.textContent = doc.title.replace(/\s*[-–]\s*Gemini$/i, '').trim() || 'Gemini';
+      title.title = title.textContent;
+    }
+    const chat = nextPath === '/app' || nextPath.startsWith('/app/');
+    sidebar.hidden = !chat;
+    dock.hidden = !chat;
+    if (!chat) return;
+    const next = readGeminiPrompts(doc);
+    if (!routeChanged && next.length === prompts.length &&
+      next.every((prompt, i) => prompt.element === prompts[i].element && prompt.text === prompts[i].text)) return;
+    prompts = next;
+    render();
+  }
   function scheduleRefresh(): void {
-    if (timer !== undefined) win.clearTimeout(timer);
-    timer = win.setTimeout(refresh, REFRESH_DELAY_MS);
+    if (refreshTimer !== undefined) win.clearTimeout(refreshTimer);
+    refreshTimer = win.setTimeout(refresh, 120);
   }
-
+  reveal.addEventListener('pointerenter', open);
+  reveal.addEventListener('focus', open);
+  reveal.addEventListener('click', open);
+  dock.addEventListener('pointerleave', scheduleHide);
+  sidebar.addEventListener('pointerenter', clearHide);
+  sidebar.addEventListener('pointerleave', scheduleHide);
+  sidebar.addEventListener('focusout', scheduleHide);
+  pin.addEventListener('click', () => setPinned(!pinned));
+  searchToggle.addEventListener('click', () => {
+    search.hidden = !search.hidden;
+    if (search.hidden) { search.value = ''; render(); } else search.focus();
+  });
+  search.addEventListener('input', render);
+  title.addEventListener('click', () => {
+    search.value = '';
+    render();
+    list.scrollTop = 0;
+  });
+  const onScroll = (): void => scheduleActive();
+  doc.addEventListener('scroll', onScroll, true);
+  win.addEventListener('resize', onScroll);
   const observer = new MutationObserver((mutations) => {
-    if (win.location.pathname !== currentPath) {
-      scheduleRefresh();
-      return;
-    }
+    if (win.location.pathname !== path) { scheduleRefresh(); return; }
     for (const mutation of mutations) {
-      if (sidebar.contains(mutation.target)) continue;
-      if (mutation.type === 'characterData') {
-        if (mutation.target.parentElement?.closest('user-query-content')) {
-          scheduleRefresh();
-          return;
-        }
-      } else if (mutation.target instanceof Element && mutation.target.closest('user-query')) {
-        scheduleRefresh();
-        return;
-      } else if ([...mutation.addedNodes, ...mutation.removedNodes].some((node) =>
-        node instanceof Element && (node.matches('user-query, user-query-content') ||
-          Boolean(node.querySelector('user-query, user-query-content')))
-      )) {
-        scheduleRefresh();
-        return;
+      if (sidebar.contains(mutation.target) || dock.contains(mutation.target)) continue;
+      if ((mutation.type === 'characterData' && !!mutation.target.parentElement?.closest('user-query-content')) ||
+          (mutation.target instanceof Element && !!mutation.target.closest('user-query')) ||
+          [...mutation.addedNodes, ...mutation.removedNodes].some((node) => node instanceof Element &&
+            (node.matches('user-query, user-query-content') || !!node.querySelector('user-query, user-query-content')))) {
+        scheduleRefresh(); return;
       }
     }
   });
   observer.observe(doc.body, { childList: true, characterData: true, subtree: true });
   win.addEventListener('popstate', scheduleRefresh);
-  const routeTimer = win.setInterval(() => {
-    if (win.location.pathname !== currentPath) scheduleRefresh();
-  }, 500);
+  const routeTimer = win.setInterval(() => { if (win.location.pathname !== path) scheduleRefresh(); }, 500);
+  try { pinned = JSON.parse(win.sessionStorage.getItem(PIN_KEY) ?? 'false') === true; } catch { pinned = false; }
+  pin.classList.toggle('luna-gemini-pin-active', pinned);
+  pin.setAttribute('aria-pressed', String(pinned));
+  pin.setAttribute('aria-label', pinned ? '启用侧边栏自动隐藏' : '固定侧边栏');
+  setHidden(!pinned);
   refresh();
-
   return () => {
     observer.disconnect();
     win.removeEventListener('popstate', scheduleRefresh);
+    win.removeEventListener('resize', onScroll);
+    doc.removeEventListener('scroll', onScroll, true);
     win.clearInterval(routeTimer);
-    if (timer !== undefined) win.clearTimeout(timer);
-    if (highlightTimer !== undefined) win.clearTimeout(highlightTimer);
-    highlighted?.classList.remove('luna-gemini-highlight');
-    sidebar.remove();
+    if (refreshTimer !== undefined) win.clearTimeout(refreshTimer);
+    if (activeFrame !== undefined) win.cancelAnimationFrame(activeFrame);
+    clearHide();
+    sidebar.remove(); dock.remove();
   };
 }
+
